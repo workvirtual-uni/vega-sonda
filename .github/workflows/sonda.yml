@@ -104,20 +104,18 @@ jobs:
           printf 'auth %s\nhelp\nscreenrecord screenshot %s\nquit\n' "$T" "$SAIDA/fotos" | nc -q 8 localhost 5554 > "$SAIDA/console.txt" 2>&1 || true
           V="vega exec vda -s emulator-5554"
           xdotool key --clearmodifiers Return 2>/dev/null || true
-          cat > "$RUNNER_TEMP/ferr.sh" <<'FIM'
-          cd /tmp
-          echo '== screenshooter --help'; screenshooter --help 2>&1 | head -30
-          echo '== gwsi-tool-screenshooter2 --help'; gwsi-tool-screenshooter2 --help 2>&1 | head -30
-          echo '== inputd-cli --help'; inputd-cli --help 2>&1 | head -60
-          echo '== vsm --help'; vsm --help 2>&1 | head -30
-          echo '== tirando fotos'; screenshooter 2>&1 | tail -5; gwsi-tool-screenshooter2 2>&1 | tail -5
-          echo '== imagens'; find / -xdev \( -name '*.png' -o -name '*.wcap' -o -name '*.bmp' \) -mmin -3 2>/dev/null | head -20
-          FIM
-          sed -i 's/^          //' "$RUNNER_TEMP/ferr.sh"
-          { $V push "$RUNNER_TEMP/ferr.sh" /tmp/ferr.sh; $V shell sh /tmp/ferr.sh; } > "$SAIDA/aparelho.txt" 2>&1 || true
           mkdir -p "$SAIDA/fotos-aparelho"
-          for p in $(grep -E "^/.*[.](png|bmp|wcap)$" "$SAIDA/aparelho.txt"); do $V pull "$p" "$SAIDA/fotos-aparelho/" || true; done
-          sleep 3; import -display :99 -window root "$SAIDA/fotos/xvfb-depois.png" 2>/dev/null || true
+          foto() { $V shell "screenshooter /tmp/$1.png; gwsi-tool-screenshooter2 /tmp/$1-b.png" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; }
+          foto 1-exemplo
+          echo "== modo desenvolvedor (antes)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
+          $V shell "vsm developer-mode enable" >> "$SAIDA/aparelho.txt" 2>&1 || true
+          sleep 20; timeout 300 $V wait-for-device >> "$SAIDA/aparelho.txt" 2>&1 || true; sleep 40
+          echo "== modo desenvolvedor (depois)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
+          vega device launch-app --device VirtualDevice --appName com.amazondeveloper.sampleapp.main >> "$SAIDA/aparelho.txt" 2>&1 || true
+          sleep 15; foto 2-reaberto
+          { echo "== teclas"; $V shell "inputd-cli get_screen_size; inputd-cli list_devices; inputd-cli button_press KEY_DOWN; sleep 2; inputd-cli button_press KEY_ENTER"; } >> "$SAIDA/aparelho.txt" 2>&1 || true
+          sleep 5; foto 3-teclas
+          import -display :99 -window root "$SAIDA/fotos/xvfb-depois.png" 2>/dev/null || true
           ls -la "$SAIDA/fotos" "$SAIDA/fotos-aparelho"
 
       - name: Foto da tela virtual
