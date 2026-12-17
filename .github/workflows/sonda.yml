@@ -107,11 +107,12 @@ jobs:
           set +e
           mkdir -p "$SAIDA/fotos-aparelho"
           { echo "== root"; $V root; sleep 8; $V wait-for-device; $V shell "id; echo XDG=\$XDG_RUNTIME_DIR; ls -ld /run/user/* /tmp"; } >> "$SAIDA/aparelho.txt" 2>&1
-          foto() { $V shell "echo -- foto $1; export XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-/run/user/0}; screenshooter /tmp/$1.png || XDG_RUNTIME_DIR=/tmp screenshooter /tmp/$1.png; gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; }
+          foto() { $V shell "echo -- foto $1; cd /tmp; XDG_RUNTIME_DIR=/tmp screenshooter /tmp/$1.png; XDG_RUNTIME_DIR=/tmp screenshooter -r /tmp/$1-r.png; XDG_RUNTIME_DIR=/tmp gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-r.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; }
           foto 1-exemplo
           echo "== modo desenvolvedor (antes)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
           $V shell "vsm developer-mode enable" >> "$SAIDA/aparelho.txt" 2>&1 || true
-          sleep 20; timeout 300 $V wait-for-device >> "$SAIDA/aparelho.txt" 2>&1 || true; sleep 40
+          echo "== reiniciando" >> "$SAIDA/aparelho.txt"; $V reboot >> "$SAIDA/aparelho.txt" 2>&1; sleep 30; timeout 300 $V wait-for-device >> "$SAIDA/aparelho.txt" 2>&1 || true; sleep 60
+          vega device list >> "$SAIDA/aparelho.txt" 2>&1
           echo "== modo desenvolvedor (depois)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
           vega device launch-app --device VirtualDevice --appName com.amazondeveloper.sampleapp.main >> "$SAIDA/aparelho.txt" 2>&1 || true
           sleep 15; foto 2-reaberto
