@@ -16,7 +16,7 @@ concurrency:
 jobs:
   sonda:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       NONINTERACTIVE: 'true'
       SAIDA: ${{ github.workspace }}/saida
@@ -76,10 +76,22 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           export DISPLAY=:99
           sleep 3
-          ( time timeout 900 vega virtual-device start --timeout 600 --no-gl-accel ) 2>&1 | tee "$SAIDA/simulador.txt"
+          { id; ls -l /dev/kvm; [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo 'kvm: acesso OK' || echo 'kvm: SEM acesso'; } | tee "$SAIDA/kvm.txt"
+          vega virtual-device --help > "$SAIDA/vvd-ajuda.txt" 2>&1 || true
+          vega virtual-device start --help >> "$SAIDA/vvd-ajuda.txt" 2>&1 || true
+          mkdir -p "$SAIDA/fotos"
+          ( time timeout 1300 vega virtual-device start --timeout 1200 --no-gl-accel ) > "$SAIDA/simulador.txt" 2>&1 &
+          INICIO=$(date +%s)
+          for i in $(seq 1 22); do
+            sleep 60
+            { echo "--- minuto $i"; ps -eo pid,etime,pcpu,rss,args | grep -i -E 'qemu|vvd|vega' | grep -v grep | cut -c1-400; free -m | sed -n 2p; } >> "$SAIDA/processos.txt"
+            import -display :99 -window root "$SAIDA/fotos/min-$(printf %02d $i).png" 2>/dev/null || true
+            if vega virtual-device status 2>/dev/null | grep -q '"running":true' && vega device list 2>/dev/null | grep -q VirtualDevice; then echo "pronto em $(( $(date +%s) - INICIO )) s" | tee -a "$SAIDA/simulador.txt"; break; fi
+          done
+          wait || true
+          cat "$SAIDA/simulador.txt"
           vega virtual-device status 2>&1 | tee -a "$SAIDA/simulador.txt"
           vega device list 2>&1 | tee -a "$SAIDA/simulador.txt"
-          free -h | tee -a "$SAIDA/simulador.txt"
 
       - name: Instalar e rodar o exemplo no simulador
         continue-on-error: true
@@ -106,6 +118,10 @@ jobs:
           source "$HOME/vega/env" || true
           vega virtual-device stop || true
           cp -r "$HOME/vega/vvm" "$SAIDA/vvm-logs" 2>/dev/null || true
+          mkdir -p "$SAIDA/sdk-logs" "$SAIDA/vvd-instancia"
+          cp -r $HOME/vega/sdk/vega-sdk/main/*/logs/. "$SAIDA/sdk-logs/" 2>/dev/null || true
+          for d in $HOME/vega/sdk/vega-sdk/main/*/vvd/instances/*/; do find "$d" -maxdepth 3 -type f \( -name "*.log" -o -name "*.txt" -o -name "*.json" \) -exec cp --parents {} "$SAIDA/vvd-instancia/" \; ; done 2>/dev/null || true
+          ls -laR $HOME/vega/sdk/vega-sdk/main/*/vvd/instances/ > "$SAIDA/vvd-arquivos.txt" 2>&1 || true
           { echo "exemplo: ${{ steps.exemplo.outcome }}"; echo "simulador: ${{ steps.simulador.outcome }}"; df -h "$HOME"; } | tee "$SAIDA/resumo.txt"
 
       - uses: actions/upload-artifact@v4
