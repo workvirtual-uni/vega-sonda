@@ -106,8 +106,8 @@ jobs:
           xdotool key --clearmodifiers Return 2>/dev/null || true
           set +e
           mkdir -p "$SAIDA/fotos-aparelho"
-          { echo "== root"; $V root; sleep 8; $V wait-for-device; $V shell "id; echo XDG=$XDG_RUNTIME_DIR; ls -ld /run/user/* /tmp"; } >> "$SAIDA/aparelho.txt" 2>&1
-          foto() { $V shell "echo -- foto $1; export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/0}; screenshooter /tmp/$1.png || XDG_RUNTIME_DIR=/tmp screenshooter /tmp/$1.png; gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; }
+          { echo "== root"; $V root; sleep 8; $V wait-for-device; $V shell "id; echo XDG=\$XDG_RUNTIME_DIR; ls -ld /run/user/* /tmp"; } >> "$SAIDA/aparelho.txt" 2>&1
+          foto() { $V shell "echo -- foto $1; export XDG_RUNTIME_DIR=\${XDG_RUNTIME_DIR:-/run/user/0}; screenshooter /tmp/$1.png || XDG_RUNTIME_DIR=/tmp screenshooter /tmp/$1.png; gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; }
           foto 1-exemplo
           echo "== modo desenvolvedor (antes)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
           $V shell "vsm developer-mode enable" >> "$SAIDA/aparelho.txt" 2>&1 || true
