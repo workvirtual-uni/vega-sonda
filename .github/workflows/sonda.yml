@@ -1,0 +1,116 @@
+# Sonda do Vega OS (Fire TV): o kit da Amazon instala num Ubuntu do GitHub? O simulador (Vega Virtual Device) abre?
+# Monta o exemplo "helloWorld" da Amazon, tenta abrir o simulador, instalar e rodar o exemplo, e guarda registros e
+# uma foto da tela. O kit só roda em Mac ou Ubuntu x86_64. O kit é da Amazon, sob o "Program Materials License
+# Agreement" (developer.amazon.com/support/legal/pml); este repositório não inclui nenhum arquivo dele.
+name: Vega sonda
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: vega-sonda
+  cancel-in-progress: true
+
+jobs:
+  sonda:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NONINTERACTIVE: 'true'
+      SAIDA: ${{ github.workspace }}/saida
+    steps:
+      - name: Máquina (processador, memória, disco, KVM)
+        run: |
+          mkdir -p "$SAIDA"
+          { uname -a; lsb_release -ds; nproc; free -h; df -h "$HOME"; ls -l /dev/kvm || echo "sem /dev/kvm"; } | tee "$SAIDA/maquina.txt"
+
+      - name: Liberar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+
+      - name: Dependências do Ubuntu (lista da Amazon + tela virtual)
+        run: |
+          sudo add-apt-repository -y ppa:deadsnakes/ppa
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils
+
+      - name: Instalar o kit do Vega (instalador oficial)
+        run: |
+          curl -fsSL https://sdk-installer.vega.labcollab.net/get_vvm.sh -o "$RUNNER_TEMP/get_vvm.sh"
+          ls -l "$RUNNER_TEMP/get_vvm.sh"; sha256sum "$RUNNER_TEMP/get_vvm.sh" | tee "$SAIDA/instalador.sha256"
+          bash "$RUNNER_TEMP/get_vvm.sh" 2>&1 | tee "$SAIDA/instalacao.txt"
+          source "$HOME/vega/env"
+          echo "$HOME/vega/bin" >> "$GITHUB_PATH"
+          { vega --version; du -sh "$HOME/vega"; df -h "$HOME"; } 2>&1 | tee "$SAIDA/kit.txt"
+
+      - name: Montar o exemplo da Amazon (helloWorld, React Native 0.83)
+        id: exemplo
+        continue-on-error: true
+        run: |
+          source "$HOME/vega/env"
+          cd "$RUNNER_TEMP"
+          vega project list-templates 2>&1 | tee "$SAIDA/modelos.txt"
+          vega project generate --template helloWorld --name sampleapp --packageId com.amazondeveloper.sampleapp --outputDir sampleapp
+          cd sampleapp
+          vega project update-manifest --os-min 2.0 --os-version 2.0
+          npm install 2>&1 | tail -20
+          ( time npm run build:app ) 2>&1 | tee "$SAIDA/build.txt" | tail -60
+          find build -name '*.vpkg' -exec ls -l {} \; | tee "$SAIDA/pacotes.txt"
+          cp package.json manifest.toml "$SAIDA/" 2>/dev/null || true
+
+      - name: Abrir o simulador (com tela virtual)
+        id: simulador
+        continue-on-error: true
+        run: |
+          source "$HOME/vega/env"
+          Xvfb :99 -screen 0 1920x1080x24 > "$SAIDA/xvfb.txt" 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          export DISPLAY=:99
+          sleep 3
+          ( time timeout 900 vega virtual-device start --timeout 600 --no-gl-accel ) 2>&1 | tee "$SAIDA/simulador.txt"
+          vega virtual-device status 2>&1 | tee -a "$SAIDA/simulador.txt"
+          vega device list 2>&1 | tee -a "$SAIDA/simulador.txt"
+          free -h | tee -a "$SAIDA/simulador.txt"
+
+      - name: Instalar e rodar o exemplo no simulador
+        continue-on-error: true
+        run: |
+          source "$HOME/vega/env"
+          cd "$RUNNER_TEMP/sampleapp"
+          VPKG=$(find build -name '*x86_64*.vpkg' | head -1); echo "pacote: $VPKG"
+          vega run-app "$VPKG" com.amazondeveloper.sampleapp.main -d VirtualDevice 2>&1 | tee "$SAIDA/rodar.txt"
+          sleep 25
+          vega device running-apps --device VirtualDevice 2>&1 | tee -a "$SAIDA/rodar.txt"
+          vega device is-app-running --device VirtualDevice --appName com.amazondeveloper.sampleapp.main 2>&1 | tee -a "$SAIDA/rodar.txt"
+
+      - name: Foto da tela virtual
+        if: always()
+        continue-on-error: true
+        run: |
+          xwininfo -root -tree -display :99 > "$SAIDA/janelas.txt" 2>&1 || true
+          import -display :99 -window root "$SAIDA/tela.png" || true
+
+      - name: Fechar o simulador e juntar registros
+        if: always()
+        continue-on-error: true
+        run: |
+          source "$HOME/vega/env" || true
+          vega virtual-device stop || true
+          cp -r "$HOME/vega/vvm" "$SAIDA/vvm-logs" 2>/dev/null || true
+          { echo "exemplo: ${{ steps.exemplo.outcome }}"; echo "simulador: ${{ steps.simulador.outcome }}"; df -h "$HOME"; } | tee "$SAIDA/resumo.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vega-sonda
+          path: saida
+          retention-days: 7
