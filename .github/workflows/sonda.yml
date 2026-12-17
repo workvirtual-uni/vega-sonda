@@ -105,16 +105,16 @@ jobs:
           printf 'auth %s\nhelp\nscreenrecord screenshot %s\nquit\n' "$T" "$SAIDA/fotos" | nc -q 8 localhost 5554 > "$SAIDA/console.txt" 2>&1 || true
           V="vega exec vda -s emulator-5554"
           set +e
-          foto() { import -display :99 -window root "$SAIDA/fotos/$1.png" 2>/dev/null; }
+          T=$(cat "$HOME/.emulator_console_auth_token" 2>/dev/null)
+          foto() { mkdir -p "$SAIDA/fotos/$1"; printf "auth %s\nscreenrecord screenshot %s\nquit\n" "$T" "$SAIDA/fotos/$1" | nc -q 8 localhost 5554 > /dev/null 2>&1; import -display :99 -window root "$SAIDA/fotos/$1/janela.png" 2>/dev/null; }
+          clica() { xdotool mousemove $1 $2 click 1; }
           foto 01-app-aberto
-          xwininfo -root -tree -display :99 > "$SAIDA/janelas.txt" 2>&1
-          xdotool search --name "" getwindowname %@ > "$SAIDA/nomes-janelas.txt" 2>&1
-          xdotool key --clearmodifiers Return; sleep 2; foto 02-aviso-fechado
-          W=$(xdotool search --onlyvisible --name "Vega|Virtual|Emulator|emulator" | head -1); echo "janela: $W" >> "$SAIDA/nomes-janelas.txt"
-          [ -n "$W" ] && xdotool windowactivate --sync $W 2>/dev/null; xdotool windowfocus $W 2>/dev/null
-          xdotool key Down; sleep 3; foto 03-seta-baixo
-          xdotool key Return; sleep 4; foto 04-ok
-          xdotool key Escape; sleep 4; foto 05-voltar
+          clica 768 274; sleep 2; foto 02-aviso-fechado
+          clica 1156 322; sleep 3; foto 03-baixo
+          clica 1195 283; sleep 3; foto 04-direita
+          clica 1156 281; sleep 5; foto 05-ok
+          clica 1114 367; sleep 4; foto 06-voltar
+          clica 1156 367; sleep 6; foto 07-home
           vega device running-apps --device VirtualDevice > "$SAIDA/apps-final.txt" 2>&1
           ls -la "$SAIDA/fotos"
 
