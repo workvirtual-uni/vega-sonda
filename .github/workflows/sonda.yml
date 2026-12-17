@@ -106,18 +106,20 @@ jobs:
           xdotool key --clearmodifiers Return 2>/dev/null || true
           set +e
           mkdir -p "$SAIDA/fotos-aparelho"
-          { echo "== root"; $V root; sleep 8; $V wait-for-device; $V shell "id; echo XDG=\$XDG_RUNTIME_DIR; ls -ld /run/user/* /tmp"; } >> "$SAIDA/aparelho.txt" 2>&1
-          foto() { $V shell "echo -- foto $1; cd /tmp; XDG_RUNTIME_DIR=/tmp screenshooter /tmp/$1.png; XDG_RUNTIME_DIR=/tmp screenshooter -r /tmp/$1-r.png; XDG_RUNTIME_DIR=/tmp gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; $V pull /tmp/$1-r.png "$SAIDA/fotos-aparelho/" >> "$SAIDA/aparelho.txt" 2>&1; }
+          { echo "== vega --help"; vega --help; echo "== vega device --help"; vega device --help; echo "== vega device shell --help"; vega device shell --help; } > "$SAIDA/vega-ajuda.txt" 2>&1
+          DS() { echo "$1" | timeout 120 vega device shell -d VirtualDevice 2>&1 | grep -v "INFO\] SDK"; }
+          foto() { echo "-- foto $1"; DS "cd /tmp; screenshooter /tmp/$1.png; gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png; exit"; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/"; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/"; }
+          {
+          echo "== shell do vega: quem sou"; DS "id; echo \$XDG_RUNTIME_DIR; exit"
           foto 1-exemplo
-          echo "== modo desenvolvedor (antes)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
-          $V shell "vsm developer-mode enable" >> "$SAIDA/aparelho.txt" 2>&1 || true
-          echo "== reiniciando" >> "$SAIDA/aparelho.txt"; $V reboot >> "$SAIDA/aparelho.txt" 2>&1; sleep 30; timeout 300 $V wait-for-device >> "$SAIDA/aparelho.txt" 2>&1 || true; sleep 60
-          vega device list >> "$SAIDA/aparelho.txt" 2>&1
-          echo "== modo desenvolvedor (depois)" >> "$SAIDA/aparelho.txt"; $V shell "vsm developer-mode" >> "$SAIDA/aparelho.txt" 2>&1
-          vega device launch-app --device VirtualDevice --appName com.amazondeveloper.sampleapp.main >> "$SAIDA/aparelho.txt" 2>&1 || true
+          echo "== modo desenvolvedor"; DS "vsm developer-mode; vsm developer-mode enable; exit"
+          sleep 90; vega device list
+          DS "vsm developer-mode; exit"
+          vega device launch-app --device VirtualDevice --appName com.amazondeveloper.sampleapp.main
           sleep 15; foto 2-reaberto
-          { echo "== teclas"; $V shell "inputd-cli get_screen_size; inputd-cli list_devices; inputd-cli button_press KEY_DOWN; sleep 2; inputd-cli button_press KEY_ENTER"; } >> "$SAIDA/aparelho.txt" 2>&1 || true
+          echo "== teclas"; DS "inputd-cli get_screen_size; inputd-cli button_press KEY_DOWN; sleep 2; inputd-cli button_press KEY_ENTER; exit"
           sleep 5; foto 3-teclas
+          } >> "$SAIDA/aparelho.txt" 2>&1
           import -display :99 -window root "$SAIDA/fotos/xvfb-depois.png" 2>/dev/null || true
           ls -la "$SAIDA/fotos" "$SAIDA/fotos-aparelho"
 
