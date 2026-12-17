@@ -16,7 +16,7 @@ concurrency:
 jobs:
   sonda:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 60
     env:
       NONINTERACTIVE: 'true'
       SAIDA: ${{ github.workspace }}/saida
@@ -67,7 +67,7 @@ jobs:
           find build -name '*.vpkg' -exec ls -l {} \; | tee "$SAIDA/pacotes.txt"
           cp package.json manifest.toml "$SAIDA/" 2>/dev/null || true
 
-      - name: Abrir o simulador (com tela virtual)
+      - name: Abrir o simulador (com janela virtual e sem janela)
         id: simulador
         continue-on-error: true
         run: |
@@ -76,21 +76,26 @@ jobs:
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
           export DISPLAY=:99
           sleep 3
-          { id; ls -l /dev/kvm; [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo 'kvm: acesso OK' || echo 'kvm: SEM acesso'; } | tee "$SAIDA/kvm.txt"
-          vega virtual-device --help > "$SAIDA/vvd-ajuda.txt" 2>&1 || true
-          vega virtual-device start --help >> "$SAIDA/vvd-ajuda.txt" 2>&1 || true
-          mkdir -p "$SAIDA/fotos"
-          ( time timeout 1300 vega virtual-device start --timeout 1200 --no-gl-accel ) > "$SAIDA/simulador.txt" 2>&1 &
-          INICIO=$(date +%s)
-          for i in $(seq 1 22); do
-            sleep 60
-            { echo "--- minuto $i"; ps -eo pid,etime,pcpu,rss,args | grep -i -E 'qemu|vvd|vega' | grep -v grep | cut -c1-400; free -m | sed -n 2p; } >> "$SAIDA/processos.txt"
-            import -display :99 -window root "$SAIDA/fotos/min-$(printf %02d $i).png" 2>/dev/null || true
-            if vega virtual-device status 2>/dev/null | grep -q '"running":true' && vega device list 2>/dev/null | grep -q VirtualDevice; then echo "pronto em $(( $(date +%s) - INICIO )) s" | tee -a "$SAIDA/simulador.txt"; break; fi
-          done
-          wait || true
-          cat "$SAIDA/simulador.txt"
-          vega virtual-device status 2>&1 | tee -a "$SAIDA/simulador.txt"
+          VVD=$(ls -d $HOME/vega/sdk/vega-sdk/main/*/vvd | head -1)
+          { [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo 'kvm: acesso OK' || echo 'kvm: SEM acesso'; } | tee "$SAIDA/kvm.txt"
+          echo '== bibliotecas que faltam' > "$SAIDA/ldd.txt"
+          find "$VVD" -type f -perm -u+x -size +100k 2>/dev/null | while read b; do ldd "$b" 2>/dev/null | grep 'not found' | sed "s|^|$(basename $b): |"; done | sort -u >> "$SAIDA/ldd.txt"
+          ls -la "$VVD" "$VVD/bin" >> "$SAIDA/ldd.txt" 2>&1
+          tentar() {
+            nome="$1"; shift
+            echo "===== tentativa $nome: $*" | tee -a "$SAIDA/simulador.txt"
+            ( time timeout 420 vega virtual-device start --timeout 360 "$@" ) >> "$SAIDA/simulador.txt" 2>&1 &
+            P=$!
+            sleep 45; import -display :99 -window root "$SAIDA/foto-$nome-45s.png" 2>/dev/null || true
+            ps -eo pid,etime,pcpu,rss,stat,args | grep -i -E 'qemu|virtual' | grep -v grep | cut -c1-500 > "$SAIDA/processos-$nome.txt"
+            wait $P || true
+            import -display :99 -window root "$SAIDA/foto-$nome-fim.png" 2>/dev/null || true
+            for e in $VVD/instances/*/virtual_device.err $VVD/instances/*/virtual_device.out $VVD/*.log; do [ -f "$e" ] && { echo "--- $e"; tail -c 4000 "$e"; }; done > "$SAIDA/erros-$nome.txt" 2>&1
+            vega virtual-device status 2>&1 | tee -a "$SAIDA/simulador.txt"
+            if vega device list 2>/dev/null | grep -q VirtualDevice; then echo "PRONTO ($nome)" | tee -a "$SAIDA/simulador.txt"; return 0; fi
+            vega virtual-device stop > /dev/null 2>&1 || true; rm -rf $VVD/instances/*; return 1
+          }
+          tentar janela --no-gl-accel || tentar semjanela --no-gui --no-gl-accel || tentar padrao
           vega device list 2>&1 | tee -a "$SAIDA/simulador.txt"
 
       - name: Instalar e rodar o exemplo no simulador
