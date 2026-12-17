@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo add-apt-repository -y ppa:deadsnakes/ppa
           sudo apt-get update -q
-          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils
+          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils libc++1 libc++abi1 netcat-openbsd
 
       - name: Instalar o kit do Vega (instalador oficial)
         run: |
@@ -67,7 +67,7 @@ jobs:
           find build -name '*.vpkg' -exec ls -l {} \; | tee "$SAIDA/pacotes.txt"
           cp package.json manifest.toml "$SAIDA/" 2>/dev/null || true
 
-      - name: Abrir o simulador (com janela virtual e sem janela)
+      - name: Abrir o simulador (com janela; se falhar, sem janela)
         id: simulador
         continue-on-error: true
         run: |
@@ -77,37 +77,31 @@ jobs:
           export DISPLAY=:99
           sleep 3
           VVD=$(ls -d $HOME/vega/sdk/vega-sdk/main/*/vvd | head -1)
-          { [ -r /dev/kvm ] && [ -w /dev/kvm ] && echo 'kvm: acesso OK' || echo 'kvm: SEM acesso'; } | tee "$SAIDA/kvm.txt"
-          echo '== bibliotecas que faltam' > "$SAIDA/ldd.txt"
-          find "$VVD" -type f -perm -u+x -size +100k 2>/dev/null | while read b; do ldd "$b" 2>/dev/null | grep 'not found' | sed "s|^|$(basename $b): |"; done | sort -u >> "$SAIDA/ldd.txt"
-          ls -la "$VVD" "$VVD/bin" >> "$SAIDA/ldd.txt" 2>&1
           tentar() {
             nome="$1"; shift
             echo "===== tentativa $nome: $*" | tee -a "$SAIDA/simulador.txt"
-            ( time timeout 420 vega virtual-device start --timeout 360 "$@" ) >> "$SAIDA/simulador.txt" 2>&1 &
-            P=$!
-            sleep 45; import -display :99 -window root "$SAIDA/foto-$nome-45s.png" 2>/dev/null || true
-            ps -eo pid,etime,pcpu,rss,stat,args | grep -i -E 'qemu|virtual' | grep -v grep | cut -c1-500 > "$SAIDA/processos-$nome.txt"
-            wait $P || true
-            import -display :99 -window root "$SAIDA/foto-$nome-fim.png" 2>/dev/null || true
-            for e in $VVD/instances/*/virtual_device.err $VVD/instances/*/virtual_device.out $VVD/*.log; do [ -f "$e" ] && { echo "--- $e"; tail -c 4000 "$e"; }; done > "$SAIDA/erros-$nome.txt" 2>&1
-            vega virtual-device status 2>&1 | tee -a "$SAIDA/simulador.txt"
-            if vega device list 2>/dev/null | grep -q VirtualDevice; then echo "PRONTO ($nome)" | tee -a "$SAIDA/simulador.txt"; return 0; fi
+            ( time timeout 240 vega virtual-device start --timeout 200 "$@" ) >> "$SAIDA/simulador.txt" 2>&1 || true
+            for e in $VVD/instances/*/virtual_device.err; do [ -f "$e" ] && { echo "--- $e"; grep -v -i 'telemetry\|opt-in' "$e" | tail -c 3000; }; done > "$SAIDA/erros-$nome.txt" 2>&1
+            if vega device list 2>/dev/null | grep -q VirtualDevice; then echo "PRONTO ($nome)" | tee -a "$SAIDA/simulador.txt"; echo "MODO=$nome" >> "$GITHUB_ENV"; return 0; fi
             vega virtual-device stop > /dev/null 2>&1 || true; rm -rf $VVD/instances/*; return 1
           }
-          tentar janela --no-gl-accel || tentar semjanela --no-gui --no-gl-accel || tentar padrao
-          vega device list 2>&1 | tee -a "$SAIDA/simulador.txt"
+          tentar janela --no-gl-accel || tentar semjanela --no-gui --no-gl-accel
 
-      - name: Instalar e rodar o exemplo no simulador
+      - name: Rodar o exemplo, fotografar e explorar o aparelho
         continue-on-error: true
         run: |
           source "$HOME/vega/env"
           cd "$RUNNER_TEMP/sampleapp"
-          VPKG=$(find build -name '*x86_64*.vpkg' | head -1); echo "pacote: $VPKG"
-          vega run-app "$VPKG" com.amazondeveloper.sampleapp.main -d VirtualDevice 2>&1 | tee "$SAIDA/rodar.txt"
-          sleep 25
-          vega device running-apps --device VirtualDevice 2>&1 | tee -a "$SAIDA/rodar.txt"
-          vega device is-app-running --device VirtualDevice --appName com.amazondeveloper.sampleapp.main 2>&1 | tee -a "$SAIDA/rodar.txt"
+          VPKG=$(find build -name '*x86_64*.vpkg' | head -1)
+          vega run-app "$VPKG" com.amazondeveloper.sampleapp.main -d VirtualDevice 2>&1 | grep -v 'INFO\] SDK' | tee "$SAIDA/rodar.txt"
+          sleep 20
+          mkdir -p "$SAIDA/fotos"
+          import -display :99 -window root "$SAIDA/fotos/xvfb.png" 2>/dev/null || true
+          T=$(cat "$HOME/.emulator_console_auth_token" 2>/dev/null)
+          printf 'auth %s\nhelp\nscreenrecord screenshot %s\nquit\n' "$T" "$SAIDA/fotos" | nc -q 8 localhost 5554 > "$SAIDA/console.txt" 2>&1 || true
+          V="vega exec vda -s emulator-5554"
+          { echo '== uname'; $V shell uname -a; echo '== ferramentas (tela/teclas)'; $V shell 'ls /usr/bin /bin /usr/sbin /system/bin 2>/dev/null | grep -i -E "screen|shot|cap|input|key|vsm|grab|snap" | sort -u'; echo '== vda ajuda'; $V --help; } > "$SAIDA/aparelho.txt" 2>&1 || true
+          ls -la "$SAIDA/fotos"
 
       - name: Foto da tela virtual
         if: always()
