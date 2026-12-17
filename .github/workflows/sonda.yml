@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo add-apt-repository -y ppa:deadsnakes/ppa
           sudo apt-get update -q
-          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils libc++1 libc++abi1 netcat-openbsd
+          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils libc++1 libc++abi1 netcat-openbsd libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libxkbfile1 libgl1 libegl1 libasound2t64 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libdbus-1-3 libfontconfig1
 
       - name: Instalar o kit do Vega (instalador oficial)
         run: |
@@ -85,7 +85,10 @@ jobs:
             if vega device list 2>/dev/null | grep -q VirtualDevice; then echo "PRONTO ($nome)" | tee -a "$SAIDA/simulador.txt"; echo "MODO=$nome" >> "$GITHUB_ENV"; return 0; fi
             vega virtual-device stop > /dev/null 2>&1 || true; rm -rf $VVD/instances/*; return 1
           }
-          tentar janela --no-gl-accel || tentar semjanela --no-gui --no-gl-accel
+          BIN=$(find "$VVD" -name vega-virtual-device -type f | head -1)
+          LIBS=$(find "$VVD" -name "*.so*" -printf "%h\n" | sort -u | tr "\n" ":")
+          LD_LIBRARY_PATH="$LIBS" ldd "$BIN" 2>&1 | grep "not found" > "$SAIDA/ldd-simulador.txt" || echo "nenhuma biblioteca faltando" > "$SAIDA/ldd-simulador.txt"
+          tentar janela --no-gl-accel || tentar janelagl || tentar semjanela --no-gui --no-gl-accel
 
       - name: Rodar o exemplo, fotografar e explorar o aparelho
         continue-on-error: true
@@ -100,7 +103,8 @@ jobs:
           T=$(cat "$HOME/.emulator_console_auth_token" 2>/dev/null)
           printf 'auth %s\nhelp\nscreenrecord screenshot %s\nquit\n' "$T" "$SAIDA/fotos" | nc -q 8 localhost 5554 > "$SAIDA/console.txt" 2>&1 || true
           V="vega exec vda -s emulator-5554"
-          { echo '== uname'; $V shell uname -a; echo '== ferramentas (tela/teclas)'; $V shell 'ls /usr/bin /bin /usr/sbin /system/bin 2>/dev/null | grep -i -E "screen|shot|cap|input|key|vsm|grab|snap" | sort -u'; echo '== vda ajuda'; $V --help; } > "$SAIDA/aparelho.txt" 2>&1 || true
+          printf '%s\n' 'uname -a' 'echo == PATH; echo $PATH' 'for d in /usr/bin /bin /usr/sbin /sbin /usr/local/bin; do ls $d 2>/dev/null; done | grep -i -E "screen|shot|cap|input|key|vsm|grab|snap|wayland|weston|kepler|vega" | sort -u' > "$RUNNER_TEMP/ferr.sh"
+          { $V push "$RUNNER_TEMP/ferr.sh" /tmp/ferr.sh; $V shell sh /tmp/ferr.sh; } > "$SAIDA/aparelho.txt" 2>&1 || true
           ls -la "$SAIDA/fotos"
 
       - name: Foto da tela virtual
