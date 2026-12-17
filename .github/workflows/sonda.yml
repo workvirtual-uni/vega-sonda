@@ -41,7 +41,7 @@ jobs:
         run: |
           sudo add-apt-repository -y ppa:deadsnakes/ppa
           sudo apt-get update -q
-          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils libc++1 libc++abi1 netcat-openbsd xdotool libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libxkbfile1 libgl1 libegl1 libasound2t64 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libdbus-1-3 libfontconfig1
+          sudo apt-get install -y -q build-essential lz4 jq libpython3.8-dev xvfb imagemagick x11-utils libc++1 libc++abi1 netcat-openbsd xdotool mesa-utils libgl1-mesa-dri libglx-mesa0 libegl-mesa0 libpulse0 libnss3 libxcomposite1 libxcursor1 libxi6 libxtst6 libxdamage1 libxkbfile1 libgl1 libegl1 libasound2t64 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libdbus-1-3 libfontconfig1
 
       - name: Instalar o kit do Vega (instalador oficial)
         run: |
@@ -88,7 +88,8 @@ jobs:
           BIN=$(find "$VVD" -name vega-virtual-device -type f | head -1)
           LIBS=$(find "$VVD" -name "*.so*" -printf "%h\n" | sort -u | tr "\n" ":")
           LD_LIBRARY_PATH="$LIBS" ldd "$BIN" 2>&1 | grep "not found" > "$SAIDA/ldd-simulador.txt" || echo "nenhuma biblioteca faltando" > "$SAIDA/ldd-simulador.txt"
-          tentar janela --no-gl-accel || tentar janelagl || tentar semjanela --no-gui --no-gl-accel
+          glxinfo -B > "$SAIDA/glxinfo.txt" 2>&1
+          tentar janelagl || tentar janela --no-gl-accel || tentar semjanela --no-gui --no-gl-accel
 
       - name: Rodar o exemplo, fotografar e explorar o aparelho
         continue-on-error: true
@@ -103,25 +104,19 @@ jobs:
           T=$(cat "$HOME/.emulator_console_auth_token" 2>/dev/null)
           printf 'auth %s\nhelp\nscreenrecord screenshot %s\nquit\n' "$T" "$SAIDA/fotos" | nc -q 8 localhost 5554 > "$SAIDA/console.txt" 2>&1 || true
           V="vega exec vda -s emulator-5554"
-          xdotool key --clearmodifiers Return 2>/dev/null || true
           set +e
-          mkdir -p "$SAIDA/fotos-aparelho"
-          { echo "== vega --help"; vega --help; echo "== vega device --help"; vega device --help; echo "== vega device shell --help"; vega device shell --help; } > "$SAIDA/vega-ajuda.txt" 2>&1
-          DS() { echo "$1" | timeout 120 vega device shell -d VirtualDevice 2>&1 | grep -v "INFO\] SDK"; }
-          foto() { echo "-- foto $1"; DS "cd /tmp; screenshooter /tmp/$1.png; gwsi-tool-screenshooter2 /tmp/$1-b.png; ls -la /tmp/*.png; exit"; $V pull /tmp/$1.png "$SAIDA/fotos-aparelho/"; $V pull /tmp/$1-b.png "$SAIDA/fotos-aparelho/"; }
-          {
-          echo "== shell do vega: quem sou"; DS "id; echo \$XDG_RUNTIME_DIR; exit"
-          foto 1-exemplo
-          echo "== modo desenvolvedor"; DS "vsm developer-mode; vsm developer-mode enable; exit"
-          sleep 90; vega device list
-          DS "vsm developer-mode; exit"
-          vega device launch-app --device VirtualDevice --appName com.amazondeveloper.sampleapp.main
-          sleep 15; foto 2-reaberto
-          echo "== teclas"; DS "inputd-cli get_screen_size; inputd-cli button_press KEY_DOWN; sleep 2; inputd-cli button_press KEY_ENTER; exit"
-          sleep 5; foto 3-teclas
-          } >> "$SAIDA/aparelho.txt" 2>&1
-          import -display :99 -window root "$SAIDA/fotos/xvfb-depois.png" 2>/dev/null || true
-          ls -la "$SAIDA/fotos" "$SAIDA/fotos-aparelho"
+          foto() { import -display :99 -window root "$SAIDA/fotos/$1.png" 2>/dev/null; }
+          foto 01-app-aberto
+          xwininfo -root -tree -display :99 > "$SAIDA/janelas.txt" 2>&1
+          xdotool search --name "" getwindowname %@ > "$SAIDA/nomes-janelas.txt" 2>&1
+          xdotool key --clearmodifiers Return; sleep 2; foto 02-aviso-fechado
+          W=$(xdotool search --onlyvisible --name "Vega|Virtual|Emulator|emulator" | head -1); echo "janela: $W" >> "$SAIDA/nomes-janelas.txt"
+          [ -n "$W" ] && xdotool windowactivate --sync $W 2>/dev/null; xdotool windowfocus $W 2>/dev/null
+          xdotool key Down; sleep 3; foto 03-seta-baixo
+          xdotool key Return; sleep 4; foto 04-ok
+          xdotool key Escape; sleep 4; foto 05-voltar
+          vega device running-apps --device VirtualDevice > "$SAIDA/apps-final.txt" 2>&1
+          ls -la "$SAIDA/fotos"
 
       - name: Foto da tela virtual
         if: always()
